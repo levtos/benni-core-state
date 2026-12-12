@@ -5,6 +5,12 @@ Format angelehnt an [Keep a Changelog](https://keepachangelog.com/de/1.1.0/).
 
 ## [Unreleased]
 
+## [0.12.1] - 2026-12-12
+
+### Fixed
+- Automatischer Pre-Sleep braucht einen best?tigt inaktiven PC und einen aktiven TV.
+- Ein aktiver PC beendet automatischen Pre-Sleep auch bei laufendem TV.
+
 ## [0.12.0] - 2026-11-17
 
 ### Added

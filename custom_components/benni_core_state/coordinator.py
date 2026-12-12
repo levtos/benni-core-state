@@ -1320,9 +1320,8 @@ class BenniCoreStateCoordinator(DataUpdateCoordinator[ComputedState]):
         pc_raw, _, _ = self._read_entity(CONF_PC_ACTIVE)
         homeoffice = _state_is_true(homeoffice_raw)
         pc_active = _state_is_true(pc_raw)
-        # Activity is the sole owner of the behavior condensation used by the
-        # PS gate.  Evaluate it for the current Bio snapshot first, then once
-        # more after a Bio transition so the published winner is coherent.
+        # Evaluate Activity before gating Pre-Sleep and after any Bio transition
+        # so the published winner is coherent. Entry also needs current PC/TV truth.
         feed_state, feed_last_updated, feed_attrs = self._read_entity(
             CONF_MEDIA_ACTIVITY_CONTEXT, use_last_updated=True
         )
@@ -1377,6 +1376,8 @@ class BenniCoreStateCoordinator(DataUpdateCoordinator[ComputedState]):
             presence_personal=presence_personal,
             day_state=day_state,
             activity_state=entry_activity_decision.winner,
+            pc_active=activity_inputs["pc"],
+            tv_active=activity_inputs["tv"],
         )
         evidence_state, _, evidence_attrs = self._read_entity(
             CONF_SLEEP_TV_EVIDENCE
@@ -1384,6 +1385,7 @@ class BenniCoreStateCoordinator(DataUpdateCoordinator[ComputedState]):
         current_reference = self._persistent.sleep_reference_start
         inferred_sleep = bool(
             previous_bio == BIO_PROVISIONAL_SLEEP
+            and activity_inputs["tv"] is False
             and evidence_state == "off_confirmed"
             and current_reference
             and evidence_attrs.get("sleep_reference_start") == current_reference
@@ -1400,6 +1402,7 @@ class BenniCoreStateCoordinator(DataUpdateCoordinator[ComputedState]):
             indicator_active_since=wake_indicator_active_since,
             provisional_active=sleep_plan.provisional_active,
             provisional_detected=provisional_decision.accepted,
+            provisional_pc_active=activity_inputs["pc"] is True,
             inferred_sleep=inferred_sleep,
             wake_due=sleep_plan.wake_due if sleep_plan.available else None,
             waking_started=waking_started,
@@ -1445,6 +1448,13 @@ class BenniCoreStateCoordinator(DataUpdateCoordinator[ComputedState]):
         )
         if previous_bio == BIO_AWAKE and new_bio == BIO_PROVISIONAL_SLEEP:
             bio_reason = provisional_decision.reason
+        elif (
+            previous_bio == BIO_PROVISIONAL_SLEEP
+            and new_bio == BIO_AWAKE
+            and activity_inputs["pc"] is True
+            and presence_personal != PERS_AWAY
+        ):
+            bio_reason = "provisional_sleep_pc_active"
         elif previous_bio == BIO_PROVISIONAL_SLEEP and new_bio == BIO_SLEEP:
             bio_reason = "inferred_tv_off_confirmed_10m"
 
