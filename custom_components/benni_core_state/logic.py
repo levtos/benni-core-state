@@ -1021,8 +1021,10 @@ def provisional_sleep_decision(
     presence_personal: str,
     day_state: str | None,
     activity_state: str,
+    pc_active: bool | None,
+    tv_active: bool | None,
 ) -> ProvisionalSleepDecision:
-    """Return the binding canonical-Activity PS entry decision."""
+    """Use canonical Activity and current PC/TV evidence for automatic entry."""
 
     rejected: list[str] = []
     if previous_bio != BIO_AWAKE:
@@ -1033,6 +1035,10 @@ def provisional_sleep_decision(
         rejected.append("day_phase")
     if activity_state != ACT_ENTERTAINMENT:
         rejected.append("activity_not_entertainment")
+    if pc_active is not False:
+        rejected.append("pc_active" if pc_active is True else "pc_unusable")
+    if tv_active is not True:
+        rejected.append("tv_off" if tv_active is False else "tv_unusable")
     return ProvisionalSleepDecision(
         accepted=not rejected,
         reason="canonical_entertainment_night" if not rejected else "ps_entry_blocked",
@@ -1053,6 +1059,7 @@ def compute_bio_state(
     indicator_active_since: dict[str, datetime | None] | None = None,
     provisional_active: bool = False,
     provisional_detected: bool = False,
+    provisional_pc_active: bool = False,
     inferred_sleep: bool = False,
     wake_due: bool | None = None,
     waking_started: datetime | None = None,
@@ -1093,7 +1100,7 @@ def compute_bio_state(
         return BIO_SLEEP, sleep_start, awake_start
 
     if prev_state == BIO_PROVISIONAL_SLEEP:
-        if activity_wake:
+        if provisional_pc_active or activity_wake:
             return BIO_AWAKE, sleep_start, now
         if planned_wake:
             return BIO_WAKING, sleep_start, awake_start

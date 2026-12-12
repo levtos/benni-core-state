@@ -15,17 +15,23 @@ Core State never calls a TV, HomePod, or light service.
 
 ## Behavioral lifecycle
 
-`awake -> provisional_sleep` is admitted exactly when Presence is home, the
-current Bio state is awake, the Day state is `early_night` or `late_night`, and
-the canonical Activity decision is `entertainment`. Activity arbitration is the
-sole owner of that condensation: the PS gate does not re-read or re-evaluate
-individual TV, PC, PS5, Switch, inactivity, or availability inputs. The same
-decision runs on every input update and phase change, covering both an already
-running entertainment context at the night boundary and entertainment starting
-inside either night phase.
+Automatic entry from `awake` requires Presence home, Day in `early_night` or
+`late_night`, canonical Activity `entertainment`, confirmed inactive PC and
+confirmed active TV. The PC and TV gates use the current normalized levels,
+independently of Activity and the Wake edge/reference filter. Thus stale
+entertainment after TV-off cannot trigger a new entry, and an already active PC
+blocks entry even when Entertainment wins. The winning Activity and its
+Gaming priority retain their existing rules. A confirmed active PC in PS
+returns to the normal Awake path even without a new edge. In established
+`sleep`, PC Wake still uses the existing fresh-edge rule.
+
+This entry and exit behavior is tracked in [Levtos/control#79](https://github.com/Levtos/control/issues/79).
+The Bio diagnostics expose the PC and TV input levels, their quality, and the
+specific entry blockers. The Bio contract is `2.2.0` from version `0.12.1`.
 
 Media Apply publishes versioned TV evidence. Core accepts
-`off_confirmed` only while Bio is PS and only when its
+`off_confirmed` only while Bio is PS, the current canonical TV input
+is off, and its
 `sleep_reference_start` exactly matches the current lifecycle reference.
 Ten continuous minutes of confirmed canonical TV-off then produce:
 

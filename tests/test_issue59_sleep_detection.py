@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
-import inspect
 from pathlib import Path
 
 import pytest
@@ -43,6 +42,8 @@ def test_home_awake_night_entertainment_enters_ps(phase):
         presence_personal=PERS_HOME,
         day_state=phase,
         activity_state=ACT_ENTERTAINMENT,
+        pc_active=False,
+        tv_active=True,
     )
     assert decision.accepted is True
     assert decision.reason == "canonical_entertainment_night"
@@ -62,6 +63,8 @@ def test_ps_entry_rejects_non_binding_context(override, rejection):
         presence_personal=PERS_HOME,
         day_state=DAY_EARLY_NIGHT,
         activity_state=ACT_ENTERTAINMENT,
+        pc_active=False,
+        tv_active=True,
     )
     values.update(override)
     decision = provisional_sleep_decision(**values)
@@ -75,12 +78,16 @@ def test_running_entertainment_enters_ps_when_phase_crosses_into_night():
         presence_personal=PERS_HOME,
         day_state=DAY_LATE_EVENING,
         activity_state=ACT_ENTERTAINMENT,
+        pc_active=False,
+        tv_active=True,
     )
     night = provisional_sleep_decision(
         previous_bio=BIO_AWAKE,
         presence_personal=PERS_HOME,
         day_state=DAY_EARLY_NIGHT,
         activity_state=ACT_ENTERTAINMENT,
+        pc_active=False,
+        tv_active=True,
     )
     assert evening.accepted is False
     assert night.accepted is True
@@ -92,25 +99,92 @@ def test_entertainment_starting_during_night_enters_ps():
         presence_personal=PERS_HOME,
         day_state=DAY_LATE_NIGHT,
         activity_state="idle",
+        pc_active=False,
+        tv_active=True,
     )
     entertainment = provisional_sleep_decision(
         previous_bio=BIO_AWAKE,
         presence_personal=PERS_HOME,
         day_state=DAY_LATE_NIGHT,
         activity_state=ACT_ENTERTAINMENT,
+        pc_active=False,
+        tv_active=True,
     )
     assert idle.accepted is False
     assert entertainment.accepted is True
 
 
-def test_ps_entry_has_no_individual_device_or_availability_gates():
-    parameters = inspect.signature(provisional_sleep_decision).parameters
-    assert set(parameters) == {
-        "previous_bio",
-        "presence_personal",
-        "day_state",
-        "activity_state",
-    }
+@pytest.mark.parametrize(
+    ("pc", "tv", "activity", "blockers"),
+    [
+        (True, True, ACT_ENTERTAINMENT, {"pc_active"}),
+        (True, False, ACT_ENTERTAINMENT, {"pc_active", "tv_off"}),
+        (None, True, ACT_ENTERTAINMENT, {"pc_unusable"}),
+        (False, None, ACT_ENTERTAINMENT, {"tv_unusable"}),
+        (False, True, "gaming", {"activity_not_entertainment"}),
+    ],
+)
+def test_presleep_entry_checks_current_evidence_even_with_entertainment(pc, tv, activity, blockers):
+    decision = provisional_sleep_decision(
+        previous_bio=BIO_AWAKE,
+        presence_personal=PERS_HOME,
+        day_state=DAY_EARLY_NIGHT,
+        activity_state=activity,
+        pc_active=pc,
+        tv_active=tv,
+    )
+    assert not decision.accepted
+    assert set(decision.rejected_inputs) == blockers
+
+
+def test_tv_off_blocks_entry_while_media_activity_still_says_entertainment():
+    for media_activity in (ACT_ENTERTAINMENT, "idle"):
+        activity = compute_activity_decision(
+            bio=BIO_AWAKE,
+            presence_personal=PERS_HOME,
+            day_context="werktag",
+            homeoffice=False,
+            household_active=False,
+            media_activity=media_activity,
+            media_activity_quality="fresh",
+            media_activity_last_updated=NOW,
+            decision_timestamp=NOW,
+            tv_active=False,
+        )
+        assert activity.winner == media_activity
+        decision = provisional_sleep_decision(
+            previous_bio=BIO_AWAKE,
+            presence_personal=PERS_HOME,
+            day_state=DAY_EARLY_NIGHT,
+            activity_state=activity.winner,
+            pc_active=False,
+            tv_active=False,
+        )
+        assert not decision.accepted
+        assert "tv_off" in decision.rejected_inputs
+
+
+@pytest.mark.parametrize("edge", [REFERENCE - timedelta(seconds=1), NOW, None])
+@pytest.mark.parametrize("previous", [BIO_PROVISIONAL_SLEEP, BIO_SLEEP])
+def test_pc_level_exits_automatic_presleep_but_confirmed_sleep_still_requires_edge(edge, previous):
+    state, _, awake_start = compute_bio_state(
+        prev_state=previous,
+        wake_needed=False,
+        indicators={"pc": True},
+        presence_personal=PERS_HOME,
+        day_state=DAY_EARLY_NIGHT,
+        now=NOW,
+        prev_sleep_start=REFERENCE,
+        prev_awake_start=None,
+        indicator_active_since={"pc": edge},
+        provisional_pc_active=True,
+        inferred_sleep=True,
+        interaction_reference_start=REFERENCE,
+    )
+    if previous == BIO_PROVISIONAL_SLEEP or edge == NOW:
+        assert (state, awake_start) == (BIO_AWAKE, NOW)
+    else:
+        assert state == BIO_SLEEP
 
 
 @pytest.mark.parametrize("bio", [BIO_PROVISIONAL_SLEEP, BIO_SLEEP])
